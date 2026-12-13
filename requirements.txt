@@ -1,0 +1,7 @@
+# Matches the existing HTSAT_env. Install a matching PyTorch/torchaudio pair.
+torch==1.13.1
+torchaudio==0.13.1
+torchlibrosa==0.0.9
+librosa==0.8.1
+numpy>=1.22,<1.24
+tqdm>=4.62

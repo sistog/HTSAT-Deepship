@@ -1,0 +1,133 @@
+# HTS-AT 水声分类
+
+本项目使用 HTS-AT 对 WAV 片段进行分类，支持 DeepShip 四分类、Trial 二分类，以及通过 JSON 指定类别的其他数据集。`train.py` 负责训练和评估，`dataset.py` 负责读取清单与预处理音频，`model/` 保存 HTS-AT 模型定义。输入音频统一为 16 kHz、3 秒单声道，短片段补零，长片段截断。模型内部计算 Log-Mel 特征。
+
+## 安装环境
+
+以下命令以 Linux x86-64 和 Python 3.9 为例。在工程根目录（`train.py` 所在目录）创建并激活虚拟环境。
+
+```bash
+python3.9 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+按设备选择一条 PyTorch 安装命令。CUDA 示例使用 11.6 构建，需要兼容的 NVIDIA 显卡和驱动。其他平台的安装包以 [PyTorch 1.13.1 官方安装说明](https://pytorch.org/get-started/previous-versions/#v1131) 为准。
+
+```bash
+# CPU
+python -m pip install 'torch==1.13.1+cpu' 'torchaudio==0.13.1' \
+  --extra-index-url https://download.pytorch.org/whl/cpu
+
+# NVIDIA GPU，CUDA 11.6
+python -m pip install 'torch==1.13.1+cu116' 'torchaudio==0.13.1' \
+  --extra-index-url https://download.pytorch.org/whl/cu116
+```
+
+安装其余依赖并检查环境。
+
+```bash
+python -m pip install -r requirements.txt
+python -c "import torch, torchaudio, torchlibrosa; print(torch.__version__, torchaudio.__version__); print('CUDA:', torch.cuda.is_available())"
+python train.py --help
+```
+
+CPU 环境显示 `CUDA: False` 属于正常情况。GPU 训练时应显示 `CUDA: True`。
+
+## 准备数据和 JSON 清单
+
+准备本地 WAV 文件，并为每个数据划分各建一个 JSON。一种可移植的目录结构如下，实际位置可通过命令行指定。
+
+```text
+HTS-AT-DeepShip/
+├── train.py
+└── data/
+    └── trial/
+        ├── audio/
+        │   ├── black/
+        │   └── yellow/
+        └── manifests/
+            ├── train.json
+            ├── val.json
+            └── test.json
+```
+
+### DeepShip 清单示例
+
+DeepShip 的默认标签映射为 `Cargo=0`、`Passengership=1`、`Tanker=2`、`Tug=3`。以下条目可作为 `data/deepship/manifests/train.json` 的格式参考。
+
+```json
+{
+  "data": [
+    {"wav": "../audio/Cargo/001.wav", "labels": "Cargo"},
+    {"wav": "../audio/Tug/002.wav", "labels": "Tug"}
+  ]
+}
+```
+
+### Trial 或自定义类别清单示例
+
+对 Trial，在训练、验证和测试清单中写入相同的 `class_to_idx`。模型输出维度由训练清单中的类别数决定。
+
+```json
+{
+  "class_to_idx": {"black": 0, "yellow": 1},
+  "data": [
+    {
+      "wav": "../audio/black/uuv_0_1.wav",
+      "labels": "black",
+      "audio_id": "black:uuv_0"
+    },
+    {
+      "wav": "../audio/yellow/uuv_12_5.wav",
+      "labels": "yellow",
+      "audio_id": "yellow:uuv_12"
+    }
+  ]
+}
+```
+
+- `data` 是非空样本列表。每条记录需要 `wav` 和 `labels`，标签须与映射中的拼写和大小写一致。
+- `wav` 可以是绝对路径。为了便于迁移，使用**相对于该 JSON 文件所在目录**的路径。例如，清单放在 `manifests/` 时，`../audio/` 指向同级的音频目录。
+- `class_to_idx` 的整数索引从 0 开始连续编号。自定义类别必须在训练清单定义映射，验证和测试清单可以继承该映射。
+- `audio_id` 是可选的原始录音分组标识。训练脚本按清单读取样本，所以应在生成清单时按原始录音 ID 分组，确保同一录音的切片不会跨集合。
+
+现有 Trial 划分以「类别 + 原始录音 ID」为分组键，在每类内用随机种子 `42` 做约 7:3 的划分。训练集含 39 个 ID、1,001 段音频，测试集含 17 个 ID、374 段音频。如果需要每轮验证，可以从 39 个训练 ID 中再划出一组验证录音。
+
+## 训练与每轮验证
+
+从工程根目录运行命令，并将两个 JSON 路径替换为本机文件位置。下面以 DeepShip 为例，`--device auto` 会在 CUDA 可用时选择 GPU，否则使用 CPU。
+
+```bash
+python train.py \
+  --train-json data/deepship/manifests/train.json \
+  --val-json data/deepship/manifests/val.json \
+  --epochs 5 \
+  --batch-size 16 \
+  --num-workers 4 \
+  --device auto \
+  --output-dir runs/deepship_val
+```
+
+脚本每轮计算验证损失和准确率，并将**验证损失最低**的模型保存为 `best_model.pth`。`metrics.csv` 中每行对应一轮，含 `train_loss`、`train_acc`、`val_loss` 和 `val_acc`。若只想检查路径和运行环境，可先设 `--epochs 1 --batch-size 2 --num-workers 0 --device cpu`，并用小样本清单运行。
+
+## 训练后仅测试一次
+
+如果手头只有训练集和测试集，使用 `--test-json`。下面以 Trial 为例。
+
+```bash
+python train.py \
+  --train-json data/trial/manifests/train.json \
+  --test-json data/trial/manifests/test.json \
+  --epochs 5 \
+  --device auto \
+  --output-dir runs/trial_test
+```
+
+训练结束后保存 `final_model.pth`，再用最后一轮模型评估一次测试集。每轮的训练行中，`test_loss` 和 `test_acc` 留空，最终结果写在 `metrics.csv` 的最后一行。准确率按音频片段计算，终端显示百分比，CSV 保存 0 到 1 的小数。
+
+`--val-json` 与 `--test-json` 是两种互斥的运行模式。每次运行都需要一个新的 `--output-dir`，其中的 `config.json` 记录运行参数和类别映射。
+
+## 可选的预训练权重
+
+默认从随机权重开始训练。已有可信来源的 HTS-AT AudioSet 权重时，可在上述训练命令中追加 `--pretrained /path/to/htsat_audioset_pretrain.ckpt`。脚本仅加载兼容的权重，保留当前任务的分类头和音频前端。本项目的训练命令可通过 `python train.py --help` 查看。

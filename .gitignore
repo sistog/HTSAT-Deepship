@@ -1,0 +1,15 @@
+# Python caches and local virtual environments
+__pycache__/
+*.py[cod]
+/.venv/
+/venv/
+
+# Local datasets and training outputs
+/data/
+/runs/
+*.wav
+
+# Model weights and checkpoints
+*.pt
+*.pth
+*.ckpt
