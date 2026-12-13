@@ -4,7 +4,22 @@
 
 ## 安装环境
 
-以下命令以 Linux x86-64 和 Python 3.9 为例。在工程根目录（`train.py` 所在目录）创建并激活虚拟环境。
+以下命令从工程根目录（`train.py` 所在目录）运行。按目标机器选择一种安装方式。
+
+### 使用 Conda 还原实验环境
+
+[`environment.yml`](environment.yml) 是从 Linux x86-64 训练环境导出的完整依赖快照，包含 Python 3.9、PyTorch 1.13.1 和 CUDA 11.6 构建。适合已有 Conda、NVIDIA 显卡和兼容驱动的 Linux 机器。
+
+```bash
+conda env create -f environment.yml
+conda activate htsat
+```
+
+环境名称由 YAML 中的 `name: htsat` 指定。CPU 环境请使用下面的最小依赖安装方式。
+
+### 使用 pip 安装最小依赖
+
+[`requirements.txt`](requirements.txt) 列出运行训练代码所需的 Python 包。以下命令以 Linux x86-64 和 Python 3.9 为例，先创建并激活虚拟环境。
 
 ```bash
 python3.9 -m venv .venv
@@ -24,10 +39,17 @@ python -m pip install 'torch==1.13.1+cu116' 'torchaudio==0.13.1' \
   --extra-index-url https://download.pytorch.org/whl/cu116
 ```
 
-安装其余依赖并检查环境。
+安装其余依赖。
 
 ```bash
 python -m pip install -r requirements.txt
+```
+
+### 检查环境
+
+激活所选环境后检查依赖和设备。
+
+```bash
 python -c "import torch, torchaudio, torchlibrosa; print(torch.__version__, torchaudio.__version__); print('CUDA:', torch.cuda.is_available())"
 python train.py --help
 ```
@@ -36,20 +58,19 @@ CPU 环境显示 `CUDA: False` 属于正常情况。GPU 训练时应显示 `CUDA
 
 ## 准备数据和 JSON 清单
 
-准备本地 WAV 文件，并为每个数据划分各建一个 JSON。一种可移植的目录结构如下，实际位置可通过命令行指定。
+准备本地 WAV 文件，并为每个数据划分各建一个 JSON。将已有的 Trial 数据复制到工程的 `data/trial/` 时，把音频目录和两份 JSON 一起复制，保留以下结构。`data/` 由 Git 忽略，在其他机器上克隆仓库后需单独准备数据。
 
 ```text
 HTS-AT-DeepShip/
 ├── train.py
 └── data/
     └── trial/
-        ├── audio/
-        │   ├── black/
-        │   └── yellow/
-        └── manifests/
-            ├── train.json
-            ├── val.json
-            └── test.json
+        ├── black_splited/
+        │   └── 2/uuv_1_1.wav
+        ├── yellow_splited/
+        │   └── 13/uuv_12_5.wav
+        ├── trial_train.json
+        └── trial_test.json
 ```
 
 ### DeepShip 清单示例
@@ -74,12 +95,12 @@ DeepShip 的默认标签映射为 `Cargo=0`、`Passengership=1`、`Tanker=2`、`
   "class_to_idx": {"black": 0, "yellow": 1},
   "data": [
     {
-      "wav": "../audio/black/uuv_0_1.wav",
+      "wav": "black_splited/2/uuv_1_1.wav",
       "labels": "black",
-      "audio_id": "black:uuv_0"
+      "audio_id": "black:uuv_1"
     },
     {
-      "wav": "../audio/yellow/uuv_12_5.wav",
+      "wav": "yellow_splited/13/uuv_12_5.wav",
       "labels": "yellow",
       "audio_id": "yellow:uuv_12"
     }
@@ -117,8 +138,8 @@ python train.py \
 
 ```bash
 python train.py \
-  --train-json data/trial/manifests/train.json \
-  --test-json data/trial/manifests/test.json \
+  --train-json data/trial/trial_train.json \
+  --test-json data/trial/trial_test.json \
   --epochs 5 \
   --device auto \
   --output-dir runs/trial_test
