@@ -39,16 +39,21 @@ class DeepShipDataset(Dataset):
 
     def __getitem__(self, index):
         path, label = self.samples[index]
-        try:
-            audio, rate = torchaudio.load(str(path))
-        except (OSError, RuntimeError) as exc:
-            raise RuntimeError(f"Cannot load DeepShip audio: {path}") from exc
-        if audio.numel() == 0:
-            raise ValueError(f"Empty audio: {path}")
-        waveform = audio.mean(dim=0)
-        if rate != SAMPLE_RATE:
-            if rate not in self.resamplers:
-                self.resamplers[rate] = torchaudio.transforms.Resample(rate, SAMPLE_RATE)
-            waveform = self.resamplers[rate](waveform)
-        waveform = waveform[:CLIP_SAMPLES]
-        return F.pad(waveform, (0, CLIP_SAMPLES - waveform.numel())), label
+        return load_waveform(path, self.resamplers), label
+
+
+def load_waveform(path, resamplers):
+    """Load the same fixed-length mono waveform for training and inference."""
+    try:
+        audio, rate = torchaudio.load(str(path))
+    except (OSError, RuntimeError) as exc:
+        raise RuntimeError(f"Cannot load audio: {path}") from exc
+    if audio.numel() == 0:
+        raise ValueError(f"Empty audio: {path}")
+    waveform = audio.mean(dim=0)
+    if rate != SAMPLE_RATE:
+        if rate not in resamplers:
+            resamplers[rate] = torchaudio.transforms.Resample(rate, SAMPLE_RATE)
+        waveform = resamplers[rate](waveform)
+    waveform = waveform[:CLIP_SAMPLES]
+    return F.pad(waveform, (0, CLIP_SAMPLES - waveform.numel()))

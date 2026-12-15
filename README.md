@@ -152,3 +152,18 @@ python train.py \
 ## 可选的预训练权重
 
 默认从随机权重开始训练。已有可信来源的 HTS-AT AudioSet 权重时，可在上述训练命令中追加 `--pretrained /path/to/htsat_audioset_pretrain.ckpt`。脚本仅加载兼容的权重，保留当前任务的分类头和音频前端。本项目的训练命令可通过 `python train.py --help` 查看。
+
+## 使用训练权重推理
+
+从工程根目录调用 `predict.py`。以下示例使用 Trial 训练保存的权重，预测阶段沿用训练时的 16 kHz、3 秒单声道预处理。
+
+```bash
+python predict.py --checkpoint runs/trial_test/final_model.pth --audio data/trial/black_splited/1/uuv_0_1.wav
+python predict.py --checkpoint runs/trial_test/final_model.pth --json data/trial/trial_test.json --output runs/trial_predictions.csv
+```
+
+批量清单沿用 `{"data": [{"wav": "路径", "labels": "类别"}]}` 格式，`wav` 相对于清单所在目录解析。没有标签的条目可省略 `labels`，仍会生成预测。准确率只对带标签的条目计算，并显示正确数和有标签总数。
+
+脚本优先读取权重同目录的 `config.json`。如果单独移动了权重，可以用 `--config` 指定训练配置。缺少配置时，批量模式可以用清单中的 `class_to_idx`，两处都缺失时使用 DeepShip 默认类别映射。自定义类别的单音频推理应使用训练配置。
+
+预测结果包含音频路径、预测类别、最高 softmax 概率、真实类别和是否正确。默认将 CSV 写到终端，使用 `--output` 可保存到新文件。用 `--device cpu` 或 `--device cuda` 指定设备，批量大小由 `--batch-size` 控制。
